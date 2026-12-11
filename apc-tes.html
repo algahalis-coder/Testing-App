@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tes APC</title>
+<style>
+  body{font-family:sans-serif;margin:0;padding:14px;background:#f6f6f8;color:#111}
+  h1{font-size:20px;margin:0 0 4px}
+  h2{font-size:15px;margin:18px 0 6px}
+  .card{background:#fff;border-radius:10px;padding:10px 12px;margin-bottom:8px;box-shadow:0 1px 2px #0002}
+  button{padding:9px 12px;margin:3px 4px 3px 0;border:0;border-radius:8px;background:#2b5cff;color:#fff;font-size:14px}
+  button.s{background:#666}
+  input{width:100%;box-sizing:border-box;padding:8px;margin:4px 0;font-size:14px}
+  .ok{color:#0a7a2f;font-weight:bold}.no{color:#b00020;font-weight:bold}
+  pre{white-space:pre-wrap;word-break:break-all;margin:4px 0;font-size:12px}
+  small{color:#555}
+</style>
+</head>
+<body>
+<h1>Tes APC</h1>
+<small id="bridge"></small>
+
+<h2>Koneksi (TPM.connections)</h2>
+<div id="conns" class="card"></div>
+<button class="s" onclick="renderAll()">Muat ulang</button>
+
+<h2>Kirim ke aplikasi (arah keluar)</h2>
+<div class="card">
+  Paket tujuan
+  <input id="pkg" value="com.algahalis.tpmtester">
+  Teks / tautan
+  <input id="txt" value="Halo dari HTML">
+  <button onclick="doSend('text', val('txt'))">Kirim teks</button>
+  <button onclick="doSend('link', 'https://example.com/apc')">Kirim tautan</button>
+  <button onclick="sendFile()">Buat &amp; kirim tes.txt</button>
+  <button class="s" onclick="doOpen()">Buka aplikasinya</button>
+</div>
+
+<h2>Kotak masuk (TPM.inbox)</h2>
+<div id="inbox"></div>
+
+<h2>Hasil tes</h2>
+<div id="log" class="card"><small>Belum ada.</small></div>
+
+<script>
+var $ = function(id){return document.getElementById(id)};
+function val(id){return $(id).value}
+function has(){return typeof TPM !== 'undefined'}
+function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+function now(){return new Date().toLocaleTimeString()}
+function log(ok, msg){
+  var d=document.createElement('div');
+  d.innerHTML='<span class="'+(ok?'ok':'no')+'">'+(ok?'LULUS':'GAGAL')+'</span> '+now()+' — '+esc(msg);
+  var l=$('log'); if(l.firstChild && l.firstChild.tagName==='SMALL') l.innerHTML='';
+  l.insertBefore(d,l.firstChild);
+}
+function doSend(type,data){
+  if(!has()) return log(false,'TPM tidak ada (bukan dijalankan sebagai Mini Aplikasi)');
+  var r=TPM.send(val('pkg'),type,data);
+  log(r,'kirim '+type+' ke '+val('pkg')+' -> '+(r?'dikirim (diizinkan APC)':'ditolak APC / aplikasi tak ditemukan'));
+}
+function sendFile(){
+  if(!has()) return log(false,'TPM tidak ada');
+  var saved=TPM.save('tes.txt','Isi berkas tes dari HTML, '+now());
+  if(!saved) return log(false,'gagal membuat tes.txt');
+  doSend('file','tes.txt');
+}
+function doOpen(){
+  if(!has()) return log(false,'TPM tidak ada');
+  var r=TPM.openApp(val('pkg'));
+  log(r,'buka '+val('pkg')+' -> '+(r?'dibuka':'ditolak APC / tidak ada'));
+}
+function renderConns(){
+  var a=[]; try{a=JSON.parse(TPM.connections())}catch(e){}
+  $('conns').innerHTML=a.length?a.map(function(c){
+    return '<div><b>'+esc(c.label||c.pkg)+'</b><br><small>'+esc(c.pkg)+' · '+esc(c.dir)+' · '+esc(c.types.join(', '))+'</small></div>';
+  }).join('<hr>'):'<small>Tidak ada koneksi.</small>';
+}
+function renderInbox(){
+  var a=[]; try{a=JSON.parse(TPM.inbox())}catch(e){}
+  var box=$('inbox'); box.innerHTML='';
+  if(!a.length){box.innerHTML='<div class="card"><small>Kotak masuk kosong.</small></div>';return}
+  a.slice().reverse().forEach(function(m){
+    var d=document.createElement('div'); d.className='card';
+    var body = m.type==='file'
+      ? 'File: '+esc(m.name)+' ('+m.size+' byte) <button class="s" data-f="'+m.id+'">Baca isi</button><pre id="f'+m.id+'"></pre>'
+      : '<pre>'+esc(m.text)+'</pre>';
+    d.innerHTML='<b>'+esc(m.type)+'</b> dari '+esc(m.fromLabel||m.from)+'<br><small>'+new Date(m.ts).toLocaleString()+'</small>'+body+
+      '<button class="s" data-d="'+m.id+'">Hapus</button>';
+    box.appendChild(d);
+  });
+  box.querySelectorAll('button[data-d]').forEach(function(b){b.onclick=function(){TPM.inboxRemove(b.dataset.d);renderInbox()}});
+  box.querySelectorAll('button[data-f]').forEach(function(b){b.onclick=function(){
+    var b64=TPM.inboxFile(b.dataset.f); var p=$('f'+b.dataset.f);
+    p.textContent=b64?atob(b64).slice(0,500):'(tidak terbaca)';
+  }});
+}
+function renderAll(){
+  $('bridge').textContent=has()?'Jembatan TPM: ada':'Jembatan TPM: TIDAK ADA — jadikan halaman ini Mini Aplikasi dulu';
+  if(!has()) return;
+  renderConns(); renderInbox();
+}
+window.addEventListener('tpmreceive',function(e){
+  log(true,'event tpmreceive: '+e.detail.length+' kiriman');
+  renderAll();
+});
+renderAll();
+</script>
+</body>
+</html>
